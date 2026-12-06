@@ -3,6 +3,7 @@ import json
 import math
 import re
 from pathlib import Path
+from scripts.stablecoin_review import STABLECOIN_TEMPLATE
 
 POLICY=json.loads((Path(__file__).resolve().parents[1]/'model-policy.json').read_text())
 
@@ -29,6 +30,8 @@ def assess_data(template,metrics,scores,blocked):
                 missing=missing or not finite('financeLeasePrincipal') or not finite('noncontrollingDistributions')
         if dimension=='risk' and template=='Healthcare services / hospitals':
             missing=missing or not finite('financeLeaseDebt') or not finite('operatingLeaseDebt')
+        if template == STABLECOIN_TEMPLATE:
+            missing = missing or metrics.get('stablecoinReviewVerified') != 1
         dimensions[dimension]='missing' if missing else 'stale' if stale else 'available'
         if missing:
             result[dimension]=None

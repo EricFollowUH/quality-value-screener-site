@@ -34,6 +34,7 @@
     { "field": "noncashReversalShare", "op": "gt", "value": 0.15, "caps": { "quality": 3, "valuation": 3 }, "block": true, "reason": "已核实非现金费用冲回对当期归母利润影响超过15%：需做正常化盈利复核。" },
     { "field": "settlementDependent", "op": "eq", "value": 1, "caps": { "risk": 2, "sustainability": 3, "valuation": 3 }, "block": true, "reason": "已核实收入明显依赖保险争议结算：付款资格、政策和回收率需专项评估。" },
     { "field": "researchNeedsRefresh", "op": "eq", "value": 1, "caps": { "quality": 3, "risk": 3 }, "block": true, "reason": "已有研究证据与当前财报期间不一致或已到期：暂停高质量资格，等待复核。" },
+    { "field": "stablecoinReviewVerified", "op": "eq", "value": 1, "caps": { "risk": 3, "valuation": 3 }, "block": true, "reason": "稳定币专项复核：隔离储备、赎回流动性、监管和渠道集中风险不能用普通杠杆比率代替；不进入自动榜单。" },
     { "field": "marketCap", "op": "lt", "value": 50000000, "caps": { "risk": 1, "valuation": 3 }, "block": true, "reason": "微盘股（市值低于5000万美元）：融资和流动性风险高，低倍数不等于低估。" },
     { "field": "marketCap", "op": "lt", "value": 300000000, "caps": { "risk": 2 }, "block": true, "reason": "小市值（低于3亿美元）：需专项核查成交流动性、融资与股本变化。" },
     { "field": "totalRevenue", "op": "lt", "value": 50000000, "caps": { "growth": 4, "quality": 3, "sustainability": 3 }, "block": true, "reason": "收入规模低于5000万美元：小基数增长和单年高利润率不足以证明成熟质量。" },

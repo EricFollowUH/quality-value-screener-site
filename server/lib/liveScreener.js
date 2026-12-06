@@ -3,7 +3,7 @@ import { applyModelGuardrails, classifyGames } from "./modelGuardrails.js";
 import { readFinancials, trailingValue } from './financialFacts.js';
 import { refineMetrics } from './refineMetrics.js';
 import {scoreQuality} from './qualityModel.js';
-import { applyResearchEvidence, researchedTemplate } from './researchEvidence.js';
+import { applyResearchEvidence, researchedTemplate, STABLECOIN_TEMPLATE } from './researchEvidence.js';
 
 const DEFAULT_TICKERS = [
   "MSFT",
@@ -473,17 +473,24 @@ export function extractMetrics(companyFacts, price) {
   }, aligned, new Date().toISOString());
 }
 
-export function scoreCompany({ ticker, name, sector, industry, template, metrics }) {
+export function scoreCompany({ ticker, name, sector, industry, template, metrics, asOf }) {
+  template = researchedTemplate(ticker) ?? template;
+  const stablecoin = template === STABLECOIN_TEMPLATE;
+  if (stablecoin) {
+    sector = "Finance";
+    industry = "Stablecoins";
+  }
   if(template==='Healthcare services / hospitals') {
     sector='Healthcare';
     if(industry==='Business Services') industry=template;
   }
-  const research=applyResearchEvidence(ticker,metrics);
+  const research=applyResearchEvidence(ticker,metrics,asOf);
   metrics=research.metrics;
   const reasons = {};
-  const [growth, growthReason] = growthScore(template, metrics.quarterRevenueGrowth, null);
+  const screeningGrowth = stablecoin ? metrics.screeningQuarterGrowth : metrics.quarterRevenueGrowth;
+  const [growth, growthReason] = growthScore(template, screeningGrowth, null);
   const [quality, qualityReason] = qualityScore(template, metrics.grossMargins, metrics.operatingMargins, metrics.returnOnEquity);
-  const [cashFlow, cashFlowReason] = cashFlowScore(metrics.ownerCashflow ?? metrics.freeCashflow, metrics.operatingCashflow, metrics.marketCap, metrics.totalRevenue);
+  const [cashFlow, cashFlowReason] = cashFlowScore(stablecoin ? metrics.normalizedFreeCashflow : metrics.ownerCashflow ?? metrics.freeCashflow, metrics.operatingCashflow, metrics.marketCap, stablecoin ? metrics.normalizedRevenue : metrics.totalRevenue);
   const fcfYield = metrics.fcfYield ?? null;
   const valuationResult = scoreValuation({
     template,
@@ -496,7 +503,7 @@ export function scoreCompany({ ticker, name, sector, industry, template, metrics
   const valuation = valuationResult.score;
   const valuationReason = `${valuationResult.reason} FPE ${num(metrics.forwardPE)}, TTM P/E ${num(metrics.trailingPE)}, FCF yield ${pct(fcfYield)}.`;
   const [risk, riskReason] = riskScore(metrics.totalCash, metrics.totalDebt, metrics.ebitda, metrics.debtToEquity);
-  const [sustainability, sustainabilityReason] = sustainabilityScore(template, metrics.grossMargins, metrics.operatingMargins, metrics.revenueGrowth, metrics.returnOnEquity);
+  const [sustainability, sustainabilityReason] = sustainabilityScore(template, metrics.grossMargins, metrics.operatingMargins, stablecoin ? screeningGrowth : metrics.revenueGrowth, metrics.returnOnEquity);
 
   reasons.growth = growthReason;
   reasons.quality = qualityReason;
@@ -504,6 +511,17 @@ export function scoreCompany({ ticker, name, sector, industry, template, metrics
   reasons.valuation = valuationReason;
   reasons.risk = riskReason;
   reasons.sustainability = sustainabilityReason;
+  if (stablecoin) {
+    for (const key of Object.keys(reasons)) reasons[key] = "新的稳定币财报口径待核验。";
+    if (metrics.stablecoinReviewVerified === 1) {
+      reasons.growth = `含储备收益的季度营收同比 ${pct(metrics.quarterRevenueGrowth)}；剔除 ARC 预售收入后同比 ${pct(screeningGrowth)}。`;
+      reasons.quality = `TTM 报告经营利润率 ${pct(metrics.operatingMargins)}；季度扣分销等成本后收入率 ${pct(metrics.quarterRetainedRevenueMargin)}，不是毛利率。`;
+      reasons.cashFlow = `TTM 报告口径 FCF ${money(metrics.freeCashflow)}；单独扣除 ARC 预售收款后 ${money(metrics.normalizedFreeCashflow)}，不等于可分配现金。`;
+      reasons.valuation = `报告盈利 TTM P/E ${num(metrics.trailingPE)}；扣除预售收款后 FCF 收益率 ${pct(fcfYield)}。正常化盈利尚未完成。`;
+      reasons.risk = `已列示融资债务 ${money(metrics.totalDebt)}；经营租赁 ${money(metrics.operatingLeaseDebt)}；兑付义务 ${money(metrics.stablecoinDeposits)}、隔离储备 ${money(metrics.stablecoinReserveAssets)} 分列。`;
+      reasons.sustainability = "需核验稳定币规模、储备收益率、渠道分成和经常性非利息收入的持续性。";
+    }
+  }
 
   const guard = applyModelGuardrails(template, metrics, { growth, quality, cashFlow, valuation, risk, sustainability });
 

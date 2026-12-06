@@ -1,4 +1,6 @@
 import bundledSnapshot from "../../public/data/us-market-scores.json" with { type: "json" };
+import { scoreCompany } from "./liveScreener.js";
+import { requiresStablecoinReview } from "./researchEvidence.js";
 
 const DEFAULT_MARKET_SNAPSHOT_URL =
   "https://ericfollowuh.github.io/quality-value-screener-site/data/us-market-scores.json";
@@ -37,6 +39,24 @@ export function selectCompatibleSnapshot(remote, bundled = bundledSnapshot) {
   return Date.parse(remote.generatedAt) >= Date.parse(bundled.generatedAt) ? remote : bundled;
 }
 
+export function reconcileReviewedSnapshot(snapshot, asOf = new Date().toISOString()) {
+  if (!snapshot.scores.some(stock => requiresStablecoinReview(stock.ticker))) return snapshot;
+  const scores = snapshot.scores.map(stock => {
+    if (!requiresStablecoinReview(stock.ticker)) return stock;
+    const metrics = { ...stock.metrics, currentPrice: stock.currentPrice, quoteAsOf: stock.quoteAsOf };
+    return { ...stock, ...scoreCompany({ ...stock, metrics, asOf }) };
+  });
+  return {
+    ...snapshot, scores,
+    coverage: {
+      ...snapshot.coverage,
+      scoredCount: scores.filter(stock => stock.totalScore != null).length,
+      incompleteCount: scores.filter(stock => stock.totalScore == null).length,
+      rankEligibleCount: scores.filter(stock => stock.rankEligible === true).length,
+    },
+  };
+}
+
 function numberParam(value, fallback, minimum, maximum) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
@@ -67,9 +87,9 @@ export async function loadMarketSnapshot() {
     console.warn("Weekly source unavailable; serving the deployed versioned snapshot.", error.message);
   }
 
-  cachedSnapshot = snapshot;
+  cachedSnapshot = reconcileReviewedSnapshot(snapshot);
   cachedAt = Date.now();
-  return snapshot;
+  return cachedSnapshot;
 }
 
 export function queryMarketSnapshot(snapshot, query = {}) {
@@ -82,9 +102,12 @@ export function queryMarketSnapshot(snapshot, query = {}) {
   const limit = Math.round(numberParam(query.limit, 100, 1, 200));
   const template = String(query.template || "").trim().toLowerCase();
   const search = String(query.q || "").trim().toLowerCase();
+  const snapshotTickers = String(query.snapshotTickers || "").split(",").map(ticker => ticker.trim().toUpperCase()).filter(Boolean).slice(0, 30);
+  const selectedTickers = new Set(snapshotTickers);
 
   const scores = snapshot.scores
     .filter((stock) => {
+      if (snapshotTickers.length) return selectedTickers.has(stock.ticker);
       if (!search && query.includeUnverified!=='true' && stock.rankEligible!==true) return false;
       if (!search && query.includeUnverified!=='true' && snapshot.modelVersion==='2.2.0' && Date.now()-Date.parse(snapshot.generatedAt)>48*3600000) return false;
       if (Number(stock.totalScore || 0) < minScore) return false;
@@ -101,7 +124,7 @@ export function queryMarketSnapshot(snapshot, query = {}) {
 
   return {
     ...snapshot,
-    source: `${snapshot.source} 当前结果按${sortKey === "totalScore" ? "总分" : sortKey}从全量可评分池筛选。`,
+    source: snapshotTickers.length ? snapshot.source : `${snapshot.source} 当前结果按${sortKey === "totalScore" ? "总分" : sortKey}从全量可评分池筛选。`,
     featuredTickers: scores.slice(0, 5).map((stock) => stock.ticker),
     coverage: {
       ...(snapshot.coverage || {}),

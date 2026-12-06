@@ -8,6 +8,25 @@
     "metrics": {"customerFundsChange": 90459991, "customerLossRevenueShare": 0.090909, "intangibleInvestment": 407237},
     "note": "TTM客户资金变动=2025全年31862798+2026前三季57629812-2025前三季(-967381)。客户资金不是股东赚到的现金。113家中心转移涉及当季约9.1%收入；不把客户流失直接当成永久性损失。"
   },
+  "CRCL": {
+    "periodEnd": "2026-09-30",
+    "filedAt": "2026-11-04",
+    "expiresAt": "2027-03-01",
+    "template": "Stablecoins / financial infrastructure",
+    "sources": ["https://www.sec.gov/Archives/edgar/data/1876042/000187604226000311/crcl-20260930.htm", "https://www.sec.gov/Archives/edgar/data/1876042/000187604226000062/crcl-20251231.htm"],
+    "metrics": {},
+    "stablecoin": {
+      "annualEnd": "2025-12-31",
+      "priorYtdEnd": "2025-09-30",
+      "annual": {"revenue": 2746642000, "operatingIncome": -96435000, "parentIncome": -69508000, "ocf": 542129000, "capex": 12432000, "software": 56200000},
+      "ytd": {"revenue": 2260336000, "operatingIncome": 287695000, "parentIncome": 329498000, "ocf": 522978000, "capex": 30435000, "software": 57535000},
+      "priorYtd": {"revenue": 1976410000, "operatingIncome": -151622000, "parentIncome": -202924000, "ocf": 293034000, "capex": 11481000, "software": 40504000},
+      "quarter": {"revenue": 864888000, "priorRevenue": 739759000, "reserveIncome": 657624000, "distributionCosts": 411634000},
+      "presale": {"quarterRevenue": 181800000, "ttmCashReceipts": 242200000},
+      "balance": {"cash": 1699951000, "equity": 3862460000, "financingDebt": 0, "operatingLease": 17218000, "deposits": 73451092000, "segregatedReserves": 73574857000}
+    },
+    "note": "10-Q第2、4、10、11注。稳定币存款变动属于筹资活动，不能再从报告经营现金流扣除；客户隔离储备不能冲减公司债务。ARC收入和预售现金分别调整；不是全面正常化的盈利或可分配现金。"
+  },
   "NUTX": {
     "periodEnd": "2026-09-30",
     "filedAt": "2026-11-05",

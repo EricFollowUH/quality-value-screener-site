@@ -1,4 +1,5 @@
 import policy from '../../model-policy.json' with {type:'json'};
+import { STABLECOIN_TEMPLATE } from './researchEvidence.js';
 
 export function assessData(template, metrics, scores, blocked) {
   const age=metrics.financialAgeDays;
@@ -15,6 +16,7 @@ export function assessData(template, metrics, scores, blocked) {
     if(dimension==='cashFlow' && /Games/.test(template)) missing ||= !finite('capitalizedSoftware') && metrics.capexIncludesIntangibles!==1;
     if(dimension==='cashFlow' && template==='Healthcare services / hospitals') missing ||= !finite('financeLeasePrincipal') || !finite('noncontrollingDistributions');
     if(dimension==='risk' && template==='Healthcare services / hospitals') missing ||= !finite('financeLeaseDebt') || !finite('operatingLeaseDebt');
+    if(template===STABLECOIN_TEMPLATE) missing ||= metrics.stablecoinReviewVerified!==1;
     dimensions[dimension]=missing?'missing':stale?'stale':'available';
     if(missing) result[dimension]=null;
   }

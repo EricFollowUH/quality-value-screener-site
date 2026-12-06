@@ -32,7 +32,7 @@ import {
   YAxis
 } from "recharts";
 import { aShareFallbackSnapshot } from "./aShareFallbackData";
-import { mergeSnapshotQuote, resolveSnapshotScores } from "./compareData";
+import { comparisonAverage, comparisonChartMessage, mergeSnapshotQuote, resolveSnapshotScores, reviewedBrowserFallback } from "./compareData";
 import { fallbackSnapshot } from "./fallbackData";
 import ResearchWorkspace from "./ResearchWorkspace";
 import type { ResearchStock } from "./researchCard";
@@ -96,7 +96,7 @@ function appendDimensionMinimumParams(params: URLSearchParams, minimums: Dimensi
 function resolveApiBase() {
   if (typeof window === "undefined") return "";
   const { hostname, protocol } = window.location;
-  const hasLocalApi = hostname === "quality-value-screener-site.vercel.app" || hostname === "localhost" || hostname === "127.0.0.1";
+  const hasLocalApi = /^quality-value-screener-site(?:-[a-z0-9-]+)?\.vercel\.app$/.test(hostname) || hostname === "localhost" || hostname === "127.0.0.1";
   return protocol === "file:" || !hasLocalApi ? "https://quality-value-screener-site.vercel.app" : "";
 }
 
@@ -221,6 +221,7 @@ const industryOptions = [
   "AI / cloud / platform technology",
   "Semiconductors / chip design",
   "Payment networks / financial infrastructure",
+  "Stablecoins / financial infrastructure",
   "Banks",
   "Insurance",
   "REITs",
@@ -552,6 +553,24 @@ function scoreTone(score: number | null) {
 function compactReason(stock: StockScore, dimension: ScoreDimension) {
   const metrics = stock.metrics || {};
   const score = stock[dimension];
+  if (stock.template === "Stablecoins / financial infrastructure") {
+    if (score == null || metrics.stablecoinReviewVerified !== 1) return "待核验。当前期稳定币财报口径尚未核实，不沿用旧分数。";
+    const tone = scoreTone(score);
+    switch (dimension) {
+      case "growth":
+        return `${tone}。季度总收入及储备收益同比 ${fmtPctMetric(metrics.quarterRevenueGrowth)}；剔除 ARC 预售确认收入后同比 ${fmtPctMetric(metrics.screeningQuarterGrowth)}，评分用后者。`;
+      case "quality":
+        return `${tone}。TTM 报告经营利润率 ${fmtPctMetric(metrics.operatingMargins)}；季度扣分销等成本后收入率 ${fmtPctMetric(metrics.quarterRetainedRevenueMargin)}（不是毛利率）。`;
+      case "cashFlow":
+        return `${tone}。TTM 经营现金流 ${fmtMoneyMetric(metrics.operatingCashflow)}，扣长寿命资产购置和资本化软件后，报告口径 FCF ${fmtMoneyMetric(metrics.freeCashflow)}；再扣除 ARC 预售收款 ${fmtMoneyMetric(metrics.arcPresaleCash)} 后为 ${fmtMoneyMetric(metrics.normalizedFreeCashflow)}，非可分配现金。客户存款变动已在筹资活动列示，不重复扣除。`;
+      case "valuation":
+        return `${tone}。报告盈利 TTM P/E ${fmtMultiple(metrics.trailingPE)}；剔除预售收款后 FCF 收益率 ${fmtPctMetric(metrics.fcfYield)}。正常化盈利尚未完成，FPE 不作为强低估依据。`;
+      case "risk":
+        return `${tone}。已列示融资债务 ${fmtMoneyMetric(metrics.totalDebt)}（可转债已转股）；经营租赁 ${fmtMoneyMetric(metrics.operatingLeaseDebt)}。稳定币兑付义务 ${fmtMoneyMetric(metrics.stablecoinDeposits)} 与对应隔离储备 ${fmtMoneyMetric(metrics.stablecoinReserveAssets)} 分列；储备不是公司自有现金。`;
+      case "sustainability":
+        return `${tone}。持续性取决于流通规模、储备收益率、分销成本和可重复的非利息收入。`;
+    }
+  }
   if(score==null) return "待核验。关键数据缺失、期间不一致或资金归属未核实；不按零分判断公司质量，不计入完整总分。";
 
   switch (dimension) {
@@ -769,7 +788,7 @@ function loadBundledMarketSnapshot() {
         if (!Array.isArray(data.scores) || data.scores.length === 0 || data.modelVersion!=='2.2.0' || data.validation?.passed!==true) {
           throw new Error("bundled market snapshot is empty");
         }
-        return data;
+        return { ...data, scores: data.scores.map(reviewedBrowserFallback) };
       })
       .catch((error) => {
         bundledMarketSnapshotPromise = null;
@@ -1138,8 +1157,7 @@ export default function App() {
   const summary = useMemo(() => {
     const source = filtered;
     const high = source.filter((item) => item.totalScore!=null && item.totalScore >= 25 && item.highQualityEligible === true).length;
-    const complete=source.filter(item=>item.totalScore!=null);
-    const avg = complete.reduce((sum, item) => sum + (item.totalScore??0), 0) / Math.max(complete.length, 1);
+    const avg = comparisonAverage(source);
     const templates = new Set(source.map((item) => item.template)).size;
     return { high, avg, templates };
   }, [filtered]);
@@ -1147,7 +1165,7 @@ export default function App() {
   const scoreableUniverseCount = snapshot.coverage?.rankEligibleCount ?? snapshot.coverage?.scoredCount ?? sortedScores.length;
   const matchedUniverseCount = snapshot.coverage?.matchedCount ?? localMatchedCount;
   const isFullMarketSnapshot = snapshot.coverage?.scope === "us-scoreable-market";
-  const visibleCountLabel = isDefaultTopTenView
+  const visibleCountLabel = comparisonMode ? `显示 ${barData.length} / ${compareTickers.length} 支已选` : isDefaultTopTenView
     ? `前 ${filtered.length} / ${scoreableUniverseCount.toLocaleString("zh-CN")} 支`
     : `显示 ${filtered.length} / ${matchedUniverseCount.toLocaleString("zh-CN")} 支`;
   const rankingTitle = comparisonMode ? "对比结果排行" : isDefaultTopTenView ? "总分排名前十" : `${activeSortLabel}排序`;
@@ -1175,12 +1193,21 @@ export default function App() {
 
     let resolved = resolveSnapshotScores(requested, snapshot.scores, []);
     if (market === "us") {
+      let serverScores: StockScore[] = [];
+      let fallbackScores: StockScore[] = [];
       try {
-        const fullMarketSnapshot = await loadBundledMarketSnapshot();
-        resolved = resolveSnapshotScores(requested, snapshot.scores, fullMarketSnapshot.scores);
+        const response = await fetch(`${apiBase}${snapshotEndpoint(market)}?snapshotTickers=${encodeURIComponent(requested.join(","))}`, { signal: AbortSignal.timeout(8000) });
+        if (response.ok) {
+          const data: Snapshot = await response.json();
+          if (data.validation?.passed === true && data.coverage?.scope === "us-scoreable-market") serverScores = data.scores;
+        }
       } catch {
-        // The live endpoint remains available when the bundled snapshot cannot be loaded.
+        // Keep comparison usable if the market API is unavailable.
       }
+      if (serverScores.length !== requested.length) {
+        try { fallbackScores = (await loadBundledMarketSnapshot()).scores; } catch { /* Try live for missing tickers. */ }
+      }
+      resolved = resolveSnapshotScores(requested, snapshot.scores, fallbackScores, serverScores);
     }
 
     if (resolved.found.length) {
@@ -1621,7 +1648,7 @@ export default function App() {
                   {lookupStatus === "loading" && lookupTicker
                     ? `${lookupTicker} 实时查询中`
                     : comparisonMode
-                      ? "对比股票低于当前最低总分"
+                      ? comparisonChartMessage(sortKey, filtered.length)
                       : "没有匹配结果"}
                 </div>
               )}
@@ -1665,9 +1692,9 @@ export default function App() {
             </div>
             <div className="metrics-row">
               <span>{summary.high} 支财务高分候选</span>
-              <span>平均 {summary.avg.toFixed(1)}/30</span>
+              <span>{summary.avg === null ? "平均分暂无" : `平均 ${summary.avg.toFixed(1)}/30`}</span>
               <span>{summary.templates} 类模板</span>
-              {isFullMarketSnapshot ? <span>可排名 {scoreableUniverseCount.toLocaleString("zh-CN")} 支</span> : null}
+              {isFullMarketSnapshot && !comparisonMode ? <span>可排名 {scoreableUniverseCount.toLocaleString("zh-CN")} 支</span> : null}
             </div>
           </div>
           <div className="score-table">
@@ -1695,7 +1722,7 @@ export default function App() {
                     <small className={priceChangeClass(item.metrics?.percentChange)}>
                       {fmtPriceChange(item.metrics?.percentChange)}
                     </small>
-                    <small>{fmtShortMarketTime(item.quoteAsOf ?? snapshot.generatedAt, market)}</small>
+                    <small>{fmtShortMarketTime(item.quoteAsOf, market)}</small>
                   </span>
                   <span className={`score-badge rank-badge ${itemRankClass}`}>
                     <strong>{fmtScore(isDimensionSort?item[sortKey]:item.totalScore,activeSortOption.max)}</strong>
@@ -1723,7 +1750,7 @@ export default function App() {
                 {lookupStatus === "loading" && lookupTicker
                   ? `正在从服务端计算 ${lookupTicker} 的六维评分`
                   : comparisonMode
-                    ? "当前最低总分隐藏了对比股票；降低分数阈值即可显示。"
+                    ? comparisonChartMessage(sortKey, 0)
                     : "没有通过当前筛选及入榜检查的记录。可放宽条件，或勾选包含待核验及风险受限记录。"}
               </div>
             ) : null}

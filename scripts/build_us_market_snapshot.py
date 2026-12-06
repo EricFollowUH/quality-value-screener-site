@@ -33,6 +33,7 @@ OUTPUT = ROOT / "public" / "data" / "us-market-scores.json"
 POLICY = json.loads((ROOT / "model-policy.json").read_text(encoding="utf-8"))
 sys.path.insert(0, str(ROOT))
 from scripts.financial_facts import SCHEMA, read_financials, refine_metrics
+from scripts.stablecoin_review import STABLECOIN_TEMPLATE, apply_stablecoin_review
 from scripts.data_quality import assess_data
 RESEARCH = json.loads((ROOT / 'research-evidence.json').read_text(encoding='utf-8'))
 SEC_USER_AGENT = os.environ.get(
@@ -594,6 +595,8 @@ def score_stock(
     sector = str(quote.get("sector") or "Public market")
     industry = str(quote.get("industry") or "Listed company")
     template = classify_template(sector, industry, sec_entry["ticker"], quote.get("name") or sec_entry["name"])
+    if template == STABLECOIN_TEMPLATE:
+        sector, industry = 'Finance', 'Stablecoins'
     if template=='Healthcare services / hospitals':
         sector='Healthcare'
         if industry=='Business Services':
@@ -677,7 +680,11 @@ def evaluate_metrics(ticker, template, metrics, generated_at):
     metrics.pop('researchNeedsRefresh',None)
     review=RESEARCH.get(ticker)
     sources=[]
-    if review:
+    stablecoin = template == STABLECOIN_TEMPLATE
+    if review and review.get('stablecoin'):
+        metrics = apply_stablecoin_review(review, metrics, generated_at)
+        sources = review['sources'] if metrics.get('stablecoinReviewVerified') == 1 else []
+    elif review:
         sources=review['sources']
         if generated_at[:10]<=review['expiresAt'] and metrics.get('latestFiscalEnd')==review['periodEnd']:
             metrics.update(review['metrics'])
@@ -689,14 +696,17 @@ def evaluate_metrics(ticker, template, metrics, generated_at):
                 metrics['ownerCashflow']=None
         else:
             metrics['researchNeedsRefresh']=1
-    growth=score_growth(template,metrics.get('quarterRevenueGrowth'),None)
+    screening_growth = metrics.get('screeningQuarterGrowth' if stablecoin else 'quarterRevenueGrowth')
+    growth=score_growth(template,screening_growth,None)
     quality=score_quality(template,metrics.get('grossMargins'),metrics.get('operatingMargins'),metrics.get('returnOnEquity'))
-    cashflow=score_cashflow(metrics.get('ownerCashflow') if metrics.get('ownerCashflow') is not None else metrics.get('freeCashflow'),metrics.get('marketCap'),metrics.get('totalRevenue'))
+    cashflow_basis = metrics.get('normalizedFreeCashflow') if stablecoin else (
+        metrics.get('ownerCashflow') if metrics.get('ownerCashflow') is not None else metrics.get('freeCashflow'))
+    cashflow=score_cashflow(cashflow_basis,metrics.get('marketCap'),metrics.get('normalizedRevenue' if stablecoin else 'totalRevenue'))
     forward=metrics.get('forwardPE')
     scoring_forward=forward if metrics.get('forecastVerified')==1 or (forward is not None and forward<=0) else None
     valuation=score_valuation(template,scoring_forward,metrics.get('trailingPE'),metrics.get('fcfYield'),metrics.get('priceToBook'),metrics.get('marketCap'))
     risk=score_risk(metrics.get('totalCash'),metrics.get('totalDebt'),metrics.get('ebitda'),metrics.get('debtToEquity'))
-    sustainability=score_sustainability(template,metrics.get('grossMargins'),metrics.get('operatingMargins'),metrics.get('quarterRevenueGrowth'),metrics.get('returnOnEquity'))
+    sustainability=score_sustainability(template,metrics.get('grossMargins'),metrics.get('operatingMargins'),screening_growth,metrics.get('returnOnEquity'))
 
     metrics={key:rounded(value) if isinstance(value,(int,float)) else value for key,value in metrics.items()}
     guard = apply_model_guardrails(template, metrics, dict(growth=growth, quality=quality, cashFlow=cashflow, valuation=valuation, risk=risk, sustainability=sustainability))

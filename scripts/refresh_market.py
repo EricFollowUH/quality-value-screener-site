@@ -4,6 +4,7 @@ import json
 from datetime import datetime,timezone
 from scripts.build_us_market_snapshot import ROOT,OUTPUT,POLICY,load_sec_tickers,classify_template,evaluate_metrics
 from scripts.financial_facts import read_financials,refine_metrics
+from scripts.stablecoin_review import STABLECOIN_TEMPLATE
 
 def validate(snapshot,previous=None):
     scores=snapshot['scores']
@@ -64,6 +65,8 @@ def main():
             change=quote.get('regularMarketChangePercent')
             metrics.update(marketCap=quote.get('marketCap'),forwardPE=quote.get('forwardPE'),trailingPE=quote.get('trailingPE'),forwardEps=quote.get('epsForward'),trailingEps=quote.get('epsTrailingTwelveMonths'),priceToBook=quote.get('priceToBook'),previousClose=quote.get('regularMarketPreviousClose'),percentChange=change/100 if change is not None else None,consensusAsOf=quote_record['checkedAt'])
         template=classify_template(stock['sector'],stock['industry'],ticker,stock['name'])
+        if template == STABLECOIN_TEMPLATE:
+            stock = {**stock, 'sector': 'Finance', 'industry': 'Stablecoins'}
         try:
             with gzip.open(path,'rt',encoding='utf-8') as handle:
                 record=json.load(handle)
