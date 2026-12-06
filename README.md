@@ -2,6 +2,19 @@
 
 Interactive stock research dashboard built from the `quality-value-stock-screener` six-factor model.
 
+## Research Workspace
+
+Open the workspace from the sidebar or a stock's details. The screener finds
+candidates; research cards record an independent thesis, financial evidence,
+normalization assumptions, valuation scenarios and a simulated decision.
+The NVDA, PAYS, MU and CRCL case prompts carry no current prices or ratings.
+
+Each manual save appends a browser-local revision. Applying a site quote copies
+its original timestamp without changing scenario assumptions. Scenario returns
+measure price change only, excluding dividends, taxes and fees. Research data
+is not uploaded, does not sync between devices, and can be exported as JSON.
+The workspace does not trade, publish notes, or change ranking eligibility.
+
 ## Data Architecture
 
 Current production model is v2.2. See [model-v22.md](public/model-v22.md).
