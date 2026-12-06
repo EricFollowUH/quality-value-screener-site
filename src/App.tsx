@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ExternalLink,
   Filter,
+  NotebookPen,
   Plus,
   Search,
   ShieldAlert,
@@ -33,6 +34,8 @@ import {
 import { aShareFallbackSnapshot } from "./aShareFallbackData";
 import { mergeSnapshotQuote, resolveSnapshotScores } from "./compareData";
 import { fallbackSnapshot } from "./fallbackData";
+import ResearchWorkspace from "./ResearchWorkspace";
+import type { ResearchStock } from "./researchCard";
 import type { ScoreDimension, Snapshot, StockScore } from "./types";
 
 type Market = "us" | "cn";
@@ -822,6 +825,7 @@ export default function App() {
   const [loadedIndustryKey, setLoadedIndustryKey] = useState("");
   const [compareTickers, setCompareTickers] = useState<string[]>([]);
   const [showModelGuide, setShowModelGuide] = useState(false);
+  const [researchStock, setResearchStock] = useState<ResearchStock | null>(null);
   const [includeUnverified,setIncludeUnverified]=useState(false);
   const [refreshEpoch,setRefreshEpoch]=useState(0);
   useEffect(()=>{
@@ -1316,6 +1320,13 @@ export default function App() {
     setCompareTickers([]);
     setLookupMessage("");
   };
+  const openResearch = () => setResearchStock(selected
+    ? { market, ticker: selected.ticker, name: selected.name }
+    : { market: "us", ticker: "NVDA", name: "NVIDIA" });
+  const researchQuote = selected && researchStock?.market === market && researchStock.ticker === selected.ticker &&
+    selected.currentPrice != null && selected.currentPrice > 0 && Number.isFinite(selected.currentPrice) &&
+    selected.quoteAsOf && Number.isFinite(Date.parse(selected.quoteAsOf))
+    ? { price: selected.currentPrice, asOf: selected.quoteAsOf } : undefined;
 
   return (
     <main className="app-shell">
@@ -1342,6 +1353,10 @@ export default function App() {
             </button>
           ))}
         </section>
+
+        <button className="research-entry" type="button" onClick={openResearch}>
+          <NotebookPen size={17} /> 投资研究台
+        </button>
 
         <section className="control-group">
           <label htmlFor="search">{copy.searchLabel}</label>
@@ -1735,6 +1750,9 @@ export default function App() {
               <a href={filingSearchUrl(market, selected.ticker, selected.name)} target="_blank" rel="noreferrer">
                 {copy.filingLabel} <ExternalLink size={15} />
               </a>
+              <button className="research-entry research-entry-stock" type="button" onClick={openResearch}>
+                <NotebookPen size={16} /> 打开研究卡
+              </button>
             </div>
 
             <div className="detail-meta">
@@ -1840,6 +1858,8 @@ export default function App() {
           </>
         ) : null}
       </aside>
+
+      {researchStock && <ResearchWorkspace stock={researchStock} quote={researchQuote} onClose={() => setResearchStock(null)} />}
 
       {showModelGuide ? (
         <div className="modal-backdrop" role="presentation" onClick={() => setShowModelGuide(false)}>
